@@ -1,5 +1,6 @@
 #include "xeno_session.h"
 #include "xeno_discs.h"
+#include "xeno_pack_zip.h"
 #include "xeno_translation.h"
 
 #include "Foundation/Crc32.h"
@@ -119,6 +120,16 @@ namespace Xeno
 		constexpr float FlagShadowOnly = 16.0f;
 		/** With FlagShadowOnly: its whole model is undrawn (drop bit 1: hidden by its script, or off screen); main.gd keeps it only with shadowcasters=2. */
 		constexpr float FlagShadowModel = 32.0f;
+		/**
+		 * A battle's shadow (the game's black copy of a sprite flattened on the floor), drawn soft: main.gd's world shader
+		 * darkens the floor by the share of opaque texels under the pixel, blended (Average's material), not in steps.
+		 */
+		constexpr float FlagSoftShadow = 64.0f;
+		/**
+		 * A sprite's piece (PushTextured's bSprite): where it is drawn from VRAM (no pack picture, or a part of it without
+		 * one), main.gd's world shader draws the steps of its edges as slopes (vram.gdshaderinc, psx_smooth).
+		 */
+		constexpr float FlagSmooth = 128.0f;
 
 		/**
 		 * XENO_FLASH_COUNT=1 (for checks): what draws a colour over the whole screen, counted over the process and printed on
@@ -928,6 +939,8 @@ namespace Xeno
 		/** Scenery regions resolved since the map loaded; the characters' and the 2D layer's every frame. */
 		std::unordered_map<uint64, FHdHit> SceneryHits;
 		std::unordered_map<uint64, FHdHit> FrameHits;
+		/** Lookups take only what FrameHits holds (a battle's shadow, PushViewQuadAt): none of their own. */
+		bool bHitsOnly = false;
 		int HdUpload = 0, HdRect = 0, HdSplit = 0, FromVram = 0;
 		/** Primitives whose picture holds only some of the texels they show (the rest drawn from VRAM); the sprite pieces among them. */
 		int HdBeyond = 0, SpriteBeyond = 0, ScreenBeyond = 0;
@@ -2568,6 +2581,13 @@ namespace Xeno
 			{
 				return Found->second;
 			}
+			if (bHitsOnly)
+			{
+				// A battle's shadow takes only what its sprite's piece found this frame: its own lookup (on the frames a
+				// sprite fades in its shadow is drawn before it is) would leave the lookups by content their misses.
+				static const FHdHit None;
+				return None;
+			}
 			return Hits.emplace(Key, Resolve(Vram, Page, Clut, MinU, MinV, Wide, High, bSprite)).first->second;
 		}
 
@@ -2590,6 +2610,10 @@ namespace Xeno
 			const int U0 = static_cast<int>(std::floor(MinU)), V0 = static_cast<int>(std::floor(MinV));
 			const int Wide = static_cast<int>(std::ceil(MaxU)) - U0 + (bOnePast ? 0 : 1);
 			const int High = static_cast<int>(std::ceil(MaxV)) - V0 + (bOnePast ? 0 : 1);
+			if (bSprite && Look.Depth != Untextured && (static_cast<int>(Look.Flags) & static_cast<int>(FlagSmooth)) == 0)
+			{
+				Look.Flags += FlagSmooth;
+			}
 			if (bLogSpritePalettes && Tally == ETally::Sprite)
 			{
 				NoteSpritePalettes(Vram, Page, Clut, U0, V0, Wide, High);
@@ -2638,7 +2662,7 @@ namespace Xeno
 					&& Corners[2].V == Corners[3].V;
 				std::vector<FBeetleTexturePart> Drawn;
 				bool bGaps = false;
-				if (Hit != nullptr && bAxisAligned
+				if (Hit != nullptr && bAxisAligned && !bHitsOnly
 					&& PushSplit(Into, Vram, Blend, Corners, Look, Page, Clut, U0, V0, Wide, High, MinU, MinV, MaxU, MaxV, Facing, Drawn, bGaps))
 				{
 					++HdSplit;
@@ -3214,7 +3238,7 @@ namespace Xeno
 		/** PushViewQuad with its corners already placed (Godot's view space, or the battle's 2D layer's pixels). */
 		void PushViewQuadAt(FCollector& Into, const FVram& Vram, const std::array<std::array<float, 3>, 4>& Places,
 			std::array<std::array<int16, 2>, 4> Texels, uint16 PageAttribute, uint16 ClutAttribute, bool bPortRows, uint32 Color, bool bRaw,
-			bool bSemi, bool bSprite, bool bPackPicture, const std::array<float, 4>* Pivot = nullptr)
+			bool bSemi, bool bSprite, bool bPackPicture, const std::array<float, 4>* Pivot = nullptr, bool bSoftShadow = false)
 		{
 			if (bSprite)
 			{
@@ -3231,8 +3255,9 @@ namespace Xeno
 			const FClutPosition Clut = bPortRows ? FClutPosition::FromPortAttribute(ClutAttribute) : FClutPosition::FromAttribute(ClutAttribute);
 			FLook Look;
 			SetPage(Look, Page, Clut);
-			Look.Flags = (bRaw ? FlagRaw : 0.0f) + (bSemi ? FlagSemi : 0.0f);
+			Look.Flags = (bRaw ? FlagRaw : 0.0f) + (bSemi ? FlagSemi : 0.0f) + (bSoftShadow ? FlagSoftShadow : 0.0f);
 			Look.Order = CurrentOrder;
+			const EBlend Blend = bSoftShadow ? EBlend::Average : bSemi ? BlendOf(Page.Blend) : EBlend::Opaque;
 			if (Pivot != nullptr)
 			{
 				// A field character's piece: where its character stands (its feet, Godot's view space, w 1), CUSTOM3 for the
@@ -3293,12 +3318,14 @@ namespace Xeno
 			if (!bPackPicture)
 			{
 				++FromVram;
-				PushPrimitive(Into.Get(bSemi ? BlendOf(Page.Blend) : EBlend::Opaque, {}), Quad, 4, Look, &Facing);
+				PushPrimitive(Into.Get(Blend, {}), Quad, 4, Look, &Facing);
 				return;
 			}
 			// A sprite's texels end at the last one (above), a particle's one past it.
-			PushTextured(Into, FrameHits, Vram, bSemi ? BlendOf(Page.Blend) : EBlend::Opaque, Quad, 4, Look, Page, Clut, !bSprite, bSprite, &Facing,
-				bSprite ? ETally::Sprite : ETally::None);
+			bHitsOnly = bSoftShadow;
+			PushTextured(Into, FrameHits, Vram, Blend, Quad, 4, Look, Page, Clut, !bSprite, bSprite, &Facing,
+				bSprite && !bSoftShadow ? ETally::Sprite : ETally::None);
+			bHitsOnly = false;
 		}
 
 		/**
@@ -3553,6 +3580,55 @@ namespace Xeno
 			BattleColumnScale = 1.0f;
 			BattleAcross = (static_cast<float>(Frame.CentreX) - 160.0f) / BattleDistance;
 			BattleLower = (static_cast<float>(Frame.CentreY) - 112.0f) / BattleDistance;
+			if (Frame.Vram != nullptr)
+			{
+				WarmBattleSpriteHits(Frame, *Frame.Vram);
+			}
+		}
+
+		/**
+		 * The pictures of the frame's sprite pieces looked up before anything is drawn, as their own drawing looks them
+		 * up (PushViewQuadAt's texels, PushTextured's region): a shadow, drawn before its sprite, takes only what they
+		 * found (bHitsOnly). Its own lookup, on the frames a sprite fades in with its shadow drawn and the sprite not,
+		 * left the lookups by content a miss the sprite kept (a wolf of the forest in its original pixels).
+		 */
+		void WarmBattleSpriteHits(const FBattleShowFrame& Frame, const FVram& Vram)
+		{
+			if (!Options.bHd || !Options.bHdSprites || Pack.empty())
+			{
+				return;
+			}
+			for (const FBattleShowQuad& Entry : Frame.Quads)
+			{
+				const FSpriteQuad& Quad = Entry.Quad;
+				const bool bShadow = Entry.Drawer < Frame.Drawers.size() && Frame.Drawers[Entry.Drawer].Kind == EBattleShowDrawer::Shadow;
+				const bool bPart = WithoutTask8() || Quad.CellV0 != 0 || Quad.CellV1 != 0;
+				if (bShadow || !bPart)
+				{
+					continue;
+				}
+				// PushViewQuadAt's texels of a sprite's part (the last one ends it), then PushTextured's region.
+				std::array<std::array<int16, 2>, 4> Texels{{{Quad.U0, Quad.V0}, {Quad.U1, Quad.V0}, {Quad.U0, Quad.V1}, {Quad.U1, Quad.V1}}};
+				const int Columns = Texels[1][0] - Texels[0][0], Rows = Texels[2][1] - Texels[0][1];
+				const int16 LastU = std::max(Texels[0][0], Texels[1][0]), LastV = std::max(Texels[0][1], Texels[2][1]);
+				int MinU = 255, MinV = 255, MaxU = 0, MaxV = 0;
+				for (auto& Texel : Texels)
+				{
+					Texel[0] = static_cast<int16>(Texel[0] == LastU && Columns != 0 ? Texel[0] - 1 : Texel[0]);
+					Texel[1] = static_cast<int16>(Texel[1] == LastV && Rows != 0 ? Texel[1] - 1 : Texel[1]);
+					MinU = std::min<int>(MinU, Texel[0]);
+					MinV = std::min<int>(MinV, Texel[1]);
+					MaxU = std::max<int>(MaxU, Texel[0]);
+					MaxV = std::max<int>(MaxV, Texel[1]);
+				}
+				if (MinU < 0 || MinV < 0 || MinU >= 256 || MinV >= 256)
+				{
+					continue;
+				}
+				const FTexturePage Page = FTexturePage::FromPortAttribute(Quad.TexturePage);
+				const FClutPosition Clut = FClutPosition::FromPortAttribute(Quad.Clut);
+				Cached(FrameHits, Vram, Page, Clut, MinU, MinV, MaxU - MinU + 1, MaxV - MinV + 1, true);
+			}
 		}
 
 		void EndBattleDrawing()
@@ -3737,9 +3813,14 @@ namespace Xeno
 				Report->Who = "battle quad, drawer " + std::to_string(Entry.Drawer) + " of kind "
 					+ std::to_string(Entry.Drawer < Frame.Drawers.size() ? static_cast<int>(Frame.Drawers[Entry.Drawer].Kind) : -1) + (bPart ? "" : " (a glyph)");
 			}
-			// A sprite's parts may lie in VRAM's port rows (Id's battle sprite).
+			// A sprite's parts may lie in VRAM's port rows (Id's battle sprite). A shadow is the sprite's own pieces flattened
+			// and coloured black by the game, a few lines of the screen high: drawn as it is, its edge is in steps. Here its
+			// outline is the HD picture's and it is drawn soft (FlagSoftShadow). XENO_BATTLE_SHADOW_VRAM=1: from VRAM, opaque,
+			// as before, for comparisons.
+			static const bool bShadowFromVram = std::getenv("XENO_BATTLE_SHADOW_VRAM") != nullptr;
+			const bool bSoftShadow = bShadow && !bShadowFromVram;
 			PushViewQuadAt(Into, Vram, Places, Texels, Quad.TexturePage, Quad.Clut, true, Quad.ColorCode & 0xFFFFFF, (Quad.ColorCode >> 24 & 1) != 0,
-				(Quad.ColorCode >> 25 & 1) != 0, !bShadow && bPart, !bShadow);
+				(Quad.ColorCode >> 25 & 1) != 0, (!bShadow || bSoftShadow) && bPart, !bShadow || bSoftShadow, nullptr, bSoftShadow);
 			if (Dumping2D())
 			{
 				const FTexturePage Page = FTexturePage::FromPortAttribute(Quad.TexturePage);
@@ -6177,6 +6258,30 @@ namespace Xeno
 				std::fprintf(stderr, "alias: %s\n", Error.c_str());
 			}
 		}
+		if (IsPackZipPath(Folder))
+		{
+			// The pack in one zip, read in place (xeno_pack_zip.h): its pictures are looked up by name, none is unpacked.
+			std::shared_ptr<const FPackZip> Zip;
+			if (const std::string ZipError = OpenPackZip(Folder, Zip); !ZipError.empty())
+			{
+				return ZipError;
+			}
+			Zip->ForEachName([&I](const std::string& File) {
+				const std::size_t Dot = File.rfind('.');
+				const std::string Extension = File.substr(Dot);
+				const uint8 Kind = Extension == ".png" ? 2 : 1;
+				if (const auto Name = BeetleTextureNameOf(File.substr(0, Dot)))
+				{
+					uint8& Have = I.Pack[PackKey(Name->Upload, Name->Palette)];
+					Have = std::max(Have, Kind);
+				}
+			});
+			if (Zip->SkippedEntries() > 0)
+			{
+				std::fprintf(stderr, "pack zip: %d pictures are not stored (compressed): they are left out\n", Zip->SkippedEntries());
+			}
+			return {};
+		}
 		std::error_code Error;
 		for (std::filesystem::directory_iterator Entry(std::filesystem::u8path(Folder), Error), End; !Error && Entry != End; Entry.increment(Error))
 		{
@@ -6383,6 +6488,24 @@ namespace Xeno
 		FImpl& I = *Impl;
 		I.PagePack.clear();
 		I.PagePackFolder = Folder;
+		if (IsPackZipPath(Folder))
+		{
+			std::shared_ptr<const FPackZip> Zip;
+			if (const std::string ZipError = OpenPackZip(Folder, Zip); !ZipError.empty())
+			{
+				return ZipError;
+			}
+			Zip->ForEachName([&I](const std::string& File) {
+				const std::size_t Dot = File.rfind('.');
+				const uint8 Kind = File.compare(Dot, std::string::npos, ".png") == 0 ? 2 : 1;
+				if (const auto Name = BeetleTextureNameOf(File.substr(0, Dot)))
+				{
+					uint8& Have = I.PagePack[PackKey(Name->Upload, Name->Palette)];
+					Have = std::max(Have, Kind);
+				}
+			});
+			return {};
+		}
 		std::error_code Error;
 		for (std::filesystem::directory_iterator Entry(std::filesystem::u8path(Folder), Error), End; !Error && Entry != End; Entry.increment(Error))
 		{

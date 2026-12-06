@@ -20,16 +20,10 @@ vec3 srgb_to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 }
 
-// The texel's colour (modulated unless raw) and whether it blends; false when it is transparent.
-bool psx_texel(vec2 uv, vec3 color, out vec3 rgb, out bool blends) {
+// The texel at t as the GPU reads it (16 bits; 0 transparent): the window or the clamp applied, through the CLUT.
+uint psx_unit(ivec2 t) {
 	int depth = int(look.z + 0.5);
 	int flags = int(look.w + 0.5);
-	if (depth == 3) {
-		rgb = color;
-		blends = true;
-		return true;
-	}
-	ivec2 t = ivec2(floor(uv));
 	if ((flags & 8) != 0) {
 		// A texture window (a draw mode's, the battle's floor dome): CUSTOM2 holds its offset, then the bits it replaces.
 		ivec2 replaced = ivec2(texels.zw);
@@ -50,6 +44,19 @@ bool psx_texel(vec2 uv, vec3 color, out vec3 rgb, out bool blends) {
 	} else {
 		texel = unit_at(page + t);
 	}
+	return texel;
+}
+
+// The texel's colour (modulated unless raw) and whether it blends; false when it is transparent.
+bool psx_texel(vec2 uv, vec3 color, out vec3 rgb, out bool blends) {
+	int depth = int(look.z + 0.5);
+	int flags = int(look.w + 0.5);
+	if (depth == 3) {
+		rgb = color;
+		blends = true;
+		return true;
+	}
+	uint texel = psx_unit(ivec2(floor(uv)));
 	if (texel == 0u) {
 		return false;
 	}
@@ -59,4 +66,26 @@ bool psx_texel(vec2 uv, vec3 color, out vec3 rgb, out bool blends) {
 		rgb = min(rgb * color * (255.0 / 128.0), vec3(1.0));
 	}
 	return true;
+}
+
+// Where a sprite's piece without its pack picture (flag 128) is drawn larger than its texels, the steps of its edges
+// as slopes: the pixel's corner of its nearest texel takes the texel of the two neighbours meeting there when those two
+// are alike and unlike the two across (Scale2x's rule), cut along the diagonal (EPX made continuous). Colours stay the
+// texels' own (no blur); transparency is a colour here, so the outline is cut and filled the same way.
+vec2 psx_smooth(vec2 uv) {
+	ivec2 e = ivec2(floor(uv));
+	vec2 f = uv - vec2(e);
+	ivec2 side = ivec2(f.x < 0.5 ? -1 : 1, 0);
+	ivec2 updown = ivec2(0, f.y < 0.5 ? -1 : 1);
+	uint across = psx_unit(e + side);
+	uint along = psx_unit(e + updown);
+	if (across != along) {
+		return uv;
+	}
+	uint own = psx_unit(e);
+	vec2 corner = vec2(f.x < 0.5 ? f.x : 1.0 - f.x, f.y < 0.5 ? f.y : 1.0 - f.y);
+	if (own == across || corner.x + corner.y >= 0.5 || psx_unit(e - side) == along || psx_unit(e - updown) == across) {
+		return uv;
+	}
+	return vec2(e + side) + 0.5;
 }

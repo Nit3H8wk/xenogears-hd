@@ -278,7 +278,9 @@ namespace
 		else
 		{
 			const std::filesystem::path Pack = Root / "pack";
-			if (!std::filesystem::is_directory(Pack, Error) || std::filesystem::directory_iterator(Pack, Error) == std::filesystem::directory_iterator())
+			// The pack may also be one zip (pack.zip, or XenogearsHD_pack.zip as downloaded), read in place by the game.
+			const bool bPackZip = std::filesystem::is_regular_file(Root / "pack.zip", Error) || std::filesystem::is_regular_file(Root / "XenogearsHD_pack.zip", Error);
+			if (!bPackZip && (!std::filesystem::is_directory(Pack, Error) || std::filesystem::directory_iterator(Pack, Error) == std::filesystem::directory_iterator()))
 			{
 				SayLine();
 				SayLine(L({"Папки pack с HD-текстурами нет (или она пуста): игра пойдёт с оригинальной графикой PlayStation.",

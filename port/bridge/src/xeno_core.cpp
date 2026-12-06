@@ -1,5 +1,6 @@
 #include "xeno_core.h"
 #include "xeno_discs.h"
+#include "xeno_pack_zip.h"
 
 #include "../third_party/bc7decomp/bc7decomp.h"
 
@@ -75,10 +76,28 @@ namespace godot
 
 	namespace
 	{
+		/** A pack picture's file: from the pack's zip when the path is under one (xeno_pack_zip.h), else from the disk. */
+		PackedByteArray ReadPackBytes(const std::string& Path)
+		{
+			std::vector<uint8_t> Data;
+			bool bInZip = false;
+			if (Xeno::ReadPackZipFile(Path, Data, bInZip) || bInZip)
+			{
+				PackedByteArray Bytes;
+				Bytes.resize(static_cast<int64_t>(Data.size()));
+				if (!Data.empty())
+				{
+					std::memcpy(Bytes.ptrw(), Data.data(), Data.size());
+				}
+				return Bytes;
+			}
+			return FileAccess::get_file_as_bytes(String::utf8(Path.c_str()));
+		}
+
 		/** A pack picture: XBC7 (32-byte header: magic, 0, width, height, 0, 0, raw size, flags; bit 0 zlib) level 0, or PNG. */
 		bool ReadPicture(const std::string& Path, std::vector<uint8_t>& Rgba, int& Width, int& Height)
 		{
-			const PackedByteArray Bytes = FileAccess::get_file_as_bytes(String::utf8(Path.c_str()));
+			const PackedByteArray Bytes = ReadPackBytes(Path);
 			if (Bytes.size() >= 32 && Bytes[0] == 'X' && Bytes[1] == 'B' && Bytes[2] == 'C' && Bytes[3] == '7')
 			{
 				Width = static_cast<int>(Bytes.decode_u32(8));
@@ -963,7 +982,7 @@ namespace godot
 		}
 		else
 		{
-			const PackedByteArray Bytes = FileAccess::get_file_as_bytes(String::utf8(Job.Path.c_str()));
+			const PackedByteArray Bytes = ReadPackBytes(Job.Path);
 			if (Bytes.size() >= 32 && Bytes[0] == 'X' && Bytes[1] == 'B' && Bytes[2] == 'C' && Bytes[3] == '7')
 			{
 				// A pack picture (XBC7: 32-byte header + zlib of BC7 levels) straight into a compressed texture, level 0.

@@ -6,6 +6,9 @@ HD-пак. Если папка pack здесь пустая (сборка ска
    https://pub-7ca2f046a4e84bbf8186e1c2ee412ace.r2.dev/XenogearsHD_pack.zip
    зеркало: https://drive.google.com/file/d/1YDdp8Z_BPnRCgyAuMYRyH30flTckT9Gc/view?usp=sharing
 Если ссылка перестала работать, действующая — на странице проекта: https://github.com/Vermili0n/xenogears-hd
+Можно и не распаковывать: положите скачанный XenogearsHD_pack.zip рядом с Play.cmd как есть (файлы в нём не сжаты, игра
+читает их прямо из архива; если в папке pack лежит распакованный пак, берётся папка). Другое имя или место:
+Play.cmd pack=<файл>.zip
 Без пака игра идёт с оригинальной графикой PlayStation.
 
 1. Положите образ диска игры в папку Games (рядом с этим файлом).

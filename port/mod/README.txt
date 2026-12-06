@@ -6,6 +6,9 @@ XenogearsHD_pack.zip (9.8 GB) and unpack it into this folder, so that its pack f
    https://pub-7ca2f046a4e84bbf8186e1c2ee412ace.r2.dev/XenogearsHD_pack.zip
    mirror: https://drive.google.com/file/d/1YDdp8Z_BPnRCgyAuMYRyH30flTckT9Gc/view?usp=sharing
 If the link no longer works, the current one is on the project's page: https://github.com/Vermili0n/xenogears-hd
+Or, without unpacking it: leave the downloaded XenogearsHD_pack.zip next to Play.cmd (it is stored, not compressed, so the
+game reads it in place; if the pack folder has the pack unpacked in it, the folder is used). Another name or place:
+Play.cmd pack=<file>.zip
 Without the pack the game runs with the original PlayStation graphics.
 
 1. Put a disc image of the game into the Games folder (next to this file).

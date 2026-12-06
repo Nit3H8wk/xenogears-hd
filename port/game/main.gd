@@ -37,6 +37,10 @@ extends Node3D
 ##   checks=, as_blend= (tools/blend_check.py)
 ##   spriteshadow=0 (the characters' sprites' sun shadows as the quads give them, for comparisons; default: the shadow starts at the feet)
 ##   shadowcasters=0|1|2 (the scenery's undrawn polygons still cast the sun's shadow: none, those alone (default), whole models too)
+##   battleshadow=<0..1> (a battle's shadows, the game's black copies of its sprites on the floor, drawn soft from the
+##   pack: how dark; 1 black as the game's, the default)  pixelsmooth=0 (a sprite's pieces without a pack picture in square
+##   texels, as before; default: their steps as slopes)  shadow_size= shadow_filter= shadow_blur= shadow_splits=
+##   shadow_distance= (the sun's shadow map, Godot's defaults and 40)
 ## A new game is map=4; ff=8000 plays the opening through with Cross to Fei's room (map 14). boot=1 starts the console as
 ## a player does: the kernel's notice, the opening movie, the title (New Game from there).
 ## Every screen is drawn from the core's frames: the field, the battle, the world map (its 216-line screen: the camera's
@@ -86,6 +90,7 @@ const JOY := {
 ## The HD pack's folder, under root= unless absolute; pack=<folder> on the command line for another place (for example
 ## RetroArch's system/Xenogears (USA)-texture-replacements). Missing or empty: the game runs without HD and says so.
 const PACK := "pack"
+const PACK_ZIP_PUBLISHED := "XenogearsHD_pack.zip"
 ## The Russian translation's disc 1, a copy of the player's own in a folder git ignores (lang=ru, the default).
 const RUSSIAN_DISC := "games_ru/xenogears_rus_xz.CUE"
 ## A gamepad Godot's database does not know reports its buttons as they are numbered on the pad. The user's Microntek /
@@ -303,6 +308,13 @@ var sprite_shadow_fix := true
 ## turns. shadowcasters=1 (the default): the polygons undrawn alone; 2: whole models too (a model its script hides would
 ## cast a ghost's shadow); 0: none, as before.
 var shadow_casters := 1
+## A battle's shadows (the game's black copies of its sprites flattened on the floor) drawn soft: how dark at most, the
+## share of the floor's light taken away in linear light (battleshadow=; the game's own is all of it, opaque, in steps;
+## the bridge's XENO_BATTLE_SHADOW_VRAM=1 draws them so, for comparisons).
+var battle_shadow_alpha := 1.0
+## A sprite's pieces the pack has no picture for, drawn from VRAM: the steps of their edges as slopes (vram.gdshaderinc,
+## psx_smooth); pixelsmooth=0: square texels, as before.
+var pixel_smooth := true
 ## F7, the shell's brightening of dark places (the game's own picture is that dark: its night textures and colours, measured
 ## out/fix_1115/C): over the whole game picture (the 3D scene and the game's 2D layer; not the shell's own lines), a curve
 ## of the brightest channel, y + s * y * (1 - y)^8, the colour kept: the shadows rise (24/255 -> 40 at "слабо", 57 at
@@ -561,6 +573,8 @@ func _ready() -> void:
 	blob = args.get("blob", "1") == "1"
 	sprite_shadow_fix = args.get("spriteshadow", "1") != "0"
 	shadow_casters = clampi(int(args.get("shadowcasters", "1")), 0, 2)
+	battle_shadow_alpha = clampf(float(args.get("battleshadow", "1.0")), 0.0, 1.0)
+	pixel_smooth = args.get("pixelsmooth", "1") != "0"
 	pack_path = _from_root(args.get("pack", PACK))
 	alias_on = args.get("alias", "1") != "0"
 	alias_index = _from_root(args.get("alias_index", ALIAS_INDEX))
@@ -686,7 +700,17 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.0
-	sun.directional_shadow_max_distance = 40.0
+	sun.directional_shadow_max_distance = float(args.get("shadow_distance", "40"))
+	# The sun's shadow map, for tuning (Godot's defaults): shadow_size=<atlas side> (4096), shadow_filter=0..5 (hard ..
+	# ultra soft; 2), shadow_blur= (1.0), shadow_splits=1|2|4 (4), shadow_distance= above (40).
+	RenderingServer.directional_shadow_atlas_set_size(int(args.get("shadow_size", "4096")), true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(int(args.get("shadow_filter", "2")))
+	sun.shadow_blur = float(args.get("shadow_blur", "1.0"))
+	match args.get("shadow_splits", "4"):
+		"1":
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		"2":
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.visible = lit
 	add_child(sun)
 	_show_title()
@@ -2005,15 +2029,60 @@ func _notification(what: int) -> void:
 		get_tree().quit(2)
 
 
+## The pack as one zip, read in place (no 385,000 files to unpack): pack=<file>.zip, or <pack>.zip beside where the folder
+## goes (pack.zip next to Play.cmd), or the published XenogearsHD_pack.zip there as it was downloaded. Stored, not compressed,
+## as that file is (tools/make_pack_zip.py makes one). "" when there is none, or when the pack folder has files: the pack
+## unpacked comes first (and the pictures one edits there as .png beside the pack's own), whatever zip lies beside it.
+func _pack_zip() -> String:
+	if pack_path.to_lower().ends_with(".zip"):
+		return pack_path if FileAccess.file_exists(pack_path) else ""
+	if _has_files(pack_path):
+		return ""
+	var zipped := pack_path + ".zip"
+	if FileAccess.file_exists(zipped):
+		return zipped
+	var published := pack_path.get_base_dir().path_join(PACK_ZIP_PUBLISHED)
+	return published if FileAccess.file_exists(published) else ""
+
+
+## Whether a folder holds a file (the first entry that is not a folder is enough: the pack's has 385,000).
+func _has_files(folder: String) -> bool:
+	var dir := DirAccess.open(folder)
+	if dir == null:
+		return false
+	dir.list_dir_begin()
+	var name := dir.get_next()
+	while not name.is_empty():
+		if not dir.current_is_dir():
+			dir.list_dir_end()
+			return true
+		name = dir.get_next()
+	dir.list_dir_end()
+	return false
+
+
 func _read_pack() -> String:
 	var started := Time.get_ticks_msec()
-	if not DirAccess.dir_exists_absolute(pack_path):
-		pack_read = false
-		return "no pack folder at " + pack_path
-	var error := core.set_pack(pack_path)
-	pack_read = error.is_empty() and core.pack_pictures() > 0
-	if error.is_empty() and not pack_read:
-		error = "no pictures in the pack folder " + pack_path
+	var error := ""
+	pack_read = false
+	var zipped := _pack_zip()
+	if not zipped.is_empty():
+		error = core.set_pack(zipped)
+		pack_read = error.is_empty() and core.pack_pictures() > 0
+		if error.is_empty() and not pack_read:
+			error = "no pictures in the pack zip " + zipped
+		if pack_read:
+			pack_path = zipped
+			print("xeno: HD pack read in place from the zip ", zipped)
+		else:
+			push_warning("xeno: pack zip unusable (" + error + "), trying the pack folder")
+	if not pack_read:
+		if not DirAccess.dir_exists_absolute(pack_path):
+			return error if not error.is_empty() else "no pack folder at " + pack_path
+		error = core.set_pack(pack_path)
+		pack_read = error.is_empty() and core.pack_pictures() > 0
+		if error.is_empty() and not pack_read:
+			error = "no pictures in the pack folder " + pack_path
 	# The pictures the pack holds under other names, found by content: the table (alias_table=, by default
 	# data/sprite_alias_table.csv; hashes only, tools/sprite_alias_table.py), then the index (alias_index=, by default
 	# out/alias, tools/sprite_alias_index.py; not published: it holds the game's texels); alias=0: off.
@@ -2556,12 +2625,16 @@ func _shader(layer: String, source: String, blend: int) -> Shader:
 		modes += (", " + mode) if mode != "" else ""
 	var fragment := ""
 	if source == "vram":
+		# A sprite's piece the pack has no picture for (flag 128, the bridge's FlagSmooth): its steps as slopes
+		# (psx_smooth), unless pixelsmooth=0.
 		fragment = """vec3 rgb;
 	bool blends;
-	if (!psx_texel(UV, COLOR.rgb, rgb, blends)) {
+	vec2 at = %s && (int(look.w + 0.5) & 128) != 0 ? psx_smooth(UV) : UV;
+	if (!psx_texel(at, COLOR.rgb, rgb, blends)) {
 		discard;
 	}
-	bool semi = blends && (int(look.w + 0.5) & 2) != 0;
+	bool semi = blends && (int(look.w + 0.5) & 2) != 0;""" % ("true" if pixel_smooth else "false")
+		fragment += """
 	ALBEDO = srgb_to_linear(rgb);"""
 	else:
 		fragment = """vec2 at = UV;
@@ -2645,6 +2718,46 @@ func _shader(layer: String, source: String, blend: int) -> Shader:
 	} else {
 		%s
 	}""" % body
+	if (layer == "world" or layer == "battle") and blend == 1:
+		# A battle's shadow (flag 64, the bridge's FlagSoftShadow): the game's black copy of a sprite flattened to a few
+		# lines of the screen, its edge in steps when drawn opaque. Drawn soft: the floor darkened by the share of the
+		# picture's opaque texels over the pixel's footprint (4 x 4 taps across it, inside the piece's own texels); from
+		# VRAM (a piece the pack lacks) as dark, its edge as the texels give it.
+		var soft := """vec3 rgb;
+	bool blends;
+	if (!psx_texel(UV, COLOR.rgb, rgb, blends)) {
+		discard;
+	}
+	ALBEDO = vec3(0.0);
+	ALPHA = %.3f;""" % battle_shadow_alpha
+		if source != "vram":
+			soft = """vec2 size = vec2(textureSize(hd, 0));
+	vec2 p = UV * size;
+	vec2 reach = max(fwidth(p), vec2(1.0));
+	ivec2 lowest = ivec2(0);
+	ivec2 highest = ivec2(size) - 1;
+	if (texels.z >= 0.0) {
+		lowest = ivec2(floor(min(texels.xy, texels.zw) * size + 0.001));
+		highest = max(lowest, ivec2(ceil(max(texels.xy, texels.zw) * size - 0.001)) - 1);
+	}
+	float cover = 0.0;
+	for (int y = 0; y < 4; y++) {
+		for (int x = 0; x < 4; x++) {
+			vec2 q = p + (vec2(float(x), float(y)) - 1.5) / 4.0 * reach;
+			vec4 t = texelFetch(hd, clamp(ivec2(floor(q)), lowest, highest), 0);
+			cover += t.r + t.g + t.b + t.a > 0.002 ? 1.0 / 16.0 : 0.0;
+		}
+	}
+	if (cover <= 0.0) {
+		discard;
+	}
+	ALBEDO = vec3(0.0);
+	ALPHA = %.3f * cover;""" % battle_shadow_alpha
+		body = """if ((int(look.w + 0.5) & 64) != 0) {
+		%s
+	} else {
+		%s
+	}""" % [soft, body]
 	var code := """shader_type spatial;
 render_mode %s;
 #include "res://shaders/vram.gdshaderinc"

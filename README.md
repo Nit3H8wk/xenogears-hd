@@ -42,6 +42,8 @@ XenogearsHD\
 
 If unpacking gave you `XenogearsHD_pack\pack\`, move the `pack` folder itself into `XenogearsHD`.
 
+**Or don't unpack it at all** (since 1.8): put the downloaded `XenogearsHD_pack.zip` into the `XenogearsHD` folder, next to `Play.cmd`, as it is. The game reads the pictures straight from the archive, so there are no 385,000 files to unpack, copy or delete. If the `pack` folder has the pack unpacked in it, the folder is used.
+
 SHA-256 of the archive: `e488c54e3f712569989524a5b068532ff2952fe4e61e1bb0710fb30dd50fc0bf`
 
 ### Step 3. Add your disc image
@@ -89,7 +91,7 @@ This mod is not an emulator. The game runs on top of the open-source core [Welta
 
 Thanks to the Godot team as well: the shell is built on it.
 
-Thanks to [thousandwheels-coder](https://github.com/thousandwheels-coder) for the sun shadow fixes (characters' shadows start at their feet, walls and roofs keep their shadows as the camera turns), sent in [issue #6](https://github.com/Vermili0n/xenogears-hd/issues/6).
+Thanks to [thousandwheels-coder](https://github.com/thousandwheels-coder) for the sun shadow fixes (characters' shadows start at their feet, walls and roofs keep their shadows as the camera turns) and for the reader that plays the HD pack straight from its zip, both sent in [issue #6](https://github.com/Vermili0n/xenogears-hd/issues/6).
 
 ## What is here
 

@@ -60,6 +60,23 @@ shadow casters only (flag 16, 32 for a whole undrawn model) and kept in the shad
 their shadows as the camera turns. `spriteshadow=0` and `shadowcasters=0` restore the old behaviour; `shadowcasters=2`
 also keeps whole undrawn models (a model hidden by its script could then cast a shadow).
 
+The pack read from its zip (from issue #6, by thousandwheels-coder; `bridge/src/xeno_pack_zip.h`). A pack path ending in
+`.zip` is read in place: the zip's central directory (zip64 too) gives each picture's name, offset and size, and a
+picture is read with one seek. Only stored entries are used (the published zip is stored; `tools/make_pack_zip.py`
+makes one from a folder). `main.gd` takes a `pack` folder with files in it first, then `pack.zip`, then
+`XenogearsHD_pack.zip` beside `Play.cmd`.
+
+A battle's shadows are the game's own: its sprites' pieces flattened on the floor and coloured black, a few lines of the
+screen high. Drawn from the original texels their edge was in steps; now each takes its piece's pack picture and is drawn
+soft (flag 64): the floor is darkened by the share of the picture's opaque texels under the pixel. A shadow is drawn
+before its sprite and takes only the picture its sprite's piece found that frame (the pieces are looked up first,
+`WarmBattleSpriteHits`): its own lookup, on the frames a sprite fades in, left the lookups by content a miss. `battleshadow=`
+sets how dark (1, black, by default); `XENO_BATTLE_SHADOW_VRAM=1` draws them from VRAM as before.
+
+A sprite's piece the pack has no picture for is drawn from VRAM with the steps of its edges as slopes (flag 128,
+`psx_smooth` in `vram.gdshaderinc`): Scale2x's rule made continuous, the colours the texels' own. `pixelsmooth=0` draws
+square texels.
+
 Keys: F2 light, F3 HD pack, F5 save state, F9 load newest state, F6 frame report, F7 brighten dark places,
 F8 battle flashes (as in the game / weak / off), F1 cheat panel, Tab fast-forward, F11 full screen. Every command-line argument is listed at the top of `main.gd`.
 
