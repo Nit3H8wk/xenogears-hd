@@ -410,8 +410,8 @@ namespace godot
 		const Xeno::FRollingStats Stats = Session.RollingStats();
 		Dictionary Out;
 		Out["every"] = Stats.Every;
-		Out["tries"] = Stats.Tries;
-		Out["captures"] = Stats.Captures;
+		Out["tries"] = static_cast<int64_t>(Stats.Tries);
+		Out["captures"] = static_cast<int64_t>(Stats.Captures);
 		Out["usec_total"] = Stats.UsecTotal;
 		Out["usec_longest"] = Stats.UsecLongest;
 		Out["failed_try_usec_longest"] = Stats.FailedTryUsecLongest;
@@ -431,7 +431,7 @@ namespace godot
 			Inputs.set(static_cast<int64_t>(Frame), State.Inputs[Frame]);
 		}
 		Out["inputs"] = Inputs;
-		Out["vblanks"] = State.Vblanks;
+		Out["vblanks"] = static_cast<int64_t>(State.Vblanks);
 		Out["turbo_frames"] = State.TurboFrames;
 		Out["cheats"] = State.Cheats;
 		Out["seconds"] = State.Seconds;

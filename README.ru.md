@@ -89,6 +89,8 @@ SHA-256 архива: `e488c54e3f712569989524a5b068532ff2952fe4e61e1bb0710fb30dd
 
 Спасибо и команде Godot: на нём сделана оболочка.
 
+Спасибо [thousandwheels-coder](https://github.com/thousandwheels-coder) за правки солнечных теней (тени персонажей начинаются от ног, стены и крыши не теряют тень при повороте камеры), присланные в [issue #6](https://github.com/Vermili0n/xenogears-hd/issues/6).
+
 ## Что здесь есть
 
 - **Порт.** Оболочка на Godot и мост к ядру Weltall, с нашими правками ядра.

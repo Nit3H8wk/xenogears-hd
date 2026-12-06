@@ -35,6 +35,8 @@ extends Node3D
 ##   state=<file> map=<N> (that map entered from the state's point of the story, for checks)
 ##   world=0 / layer=0 (the 2D layer alone / the frame without it); the blend checks' layer_runs=, flat_f=, clear=,
 ##   checks=, as_blend= (tools/blend_check.py)
+##   spriteshadow=0 (the characters' sprites' sun shadows as the quads give them, for comparisons; default: the shadow starts at the feet)
+##   shadowcasters=0|1|2 (the scenery's undrawn polygons still cast the sun's shadow: none, those alone (default), whole models too)
 ## A new game is map=4; ff=8000 plays the opening through with Cross to Fei's room (map 14). boot=1 starts the console as
 ## a player does: the kernel's notice, the opening movie, the title (New Game from there).
 ## Every screen is drawn from the core's frames: the field, the battle, the world map (its 216-line screen: the camera's
@@ -285,6 +287,22 @@ var hd := true
 var hd_sprites := true
 const HD_NAMES := ["выкл", "окружение", "вкл"]
 var blob := true
+## The characters' sprites are drawn 3 % nearer the camera than where they stand (xeno_session.cpp, BuildWorld: Nearer =
+## 0.97), so the floor never covers their lower rows; on screen nothing moves, but in 3D their feet float in front of the
+## floor and the sun's shadow of them starts beside the feet. In the sun's shadow pass the sprites' pieces (the only
+## quads with the normal Facing, PushViewQuadAt) go back to where they stand: their shadow starts at their feet.
+## The bridge also gives each piece its character's feet (CUSTOM3): there the character turns to face the sun, so its
+## shadow keeps the sprite's width at every angle of the camera.
+## spriteshadow=0: as before, for comparisons.
+const SPRITE_NEARER := 0.97
+var sprite_shadow_fix := true
+## The scenery's polygons the PS1 leaves undrawn this frame (the camera does not see them: off screen, a back face) still
+## cast the sun's shadow: the bridge gives them flagged (xeno_session.cpp, BuildWorld: FlagShadowOnly 16, and 32 where
+## their whole model is undrawn, hidden by its script or off screen) and the world shader keeps them in the sun's shadow
+## pass only, collapsed everywhere else. Without them a building's walls and roof cast their shadow or not as the camera
+## turns. shadowcasters=1 (the default): the polygons undrawn alone; 2: whole models too (a model its script hides would
+## cast a ghost's shadow); 0: none, as before.
+var shadow_casters := 1
 ## F7, the shell's brightening of dark places (the game's own picture is that dark: its night textures and colours, measured
 ## out/fix_1115/C): over the whole game picture (the 3D scene and the game's 2D layer; not the shell's own lines), a curve
 ## of the brightest channel, y + s * y * (1 - y)^8, the colour kept: the shadows rise (24/255 -> 40 at "слабо", 57 at
@@ -541,6 +559,8 @@ func _ready() -> void:
 			hd_sprites = level == 2
 	lit = args.get("light", "1") == "1"
 	blob = args.get("blob", "1") == "1"
+	sprite_shadow_fix = args.get("spriteshadow", "1") != "0"
+	shadow_casters = clampi(int(args.get("shadowcasters", "1")), 0, 2)
 	pack_path = _from_root(args.get("pack", PACK))
 	alias_on = args.get("alias", "1") != "0"
 	alias_index = _from_root(args.get("alias_index", ALIAS_INDEX))
@@ -2490,6 +2510,17 @@ func _shader(layer: String, source: String, blend: int) -> Shader:
 	var alpha: String = BLENDS[blend][1]
 	var modes := "cull_disabled"
 	var vertex := "look = CUSTOM0;\n\tclut = CUSTOM1;\n\ttexels = CUSTOM2;"
+	# A shadow caster only (flags 16, 32: shadow_casters says why): kept in the sun's shadow pass (an orthographic
+	# projection) as its level allows, a point (nothing drawn) elsewhere; its flags then as any polygon's.
+	vertex += """
+	int caster = int(look.w + 0.5);
+	if ((caster & 16) != 0) {
+		bool kept = PROJECTION_MATRIX[3][3] > 0.5 && (%d >= 2 || ((caster & 32) == 0 && %d >= 1));
+		if (!kept) {
+			VERTEX = vec3(0.0);
+		}
+		look.w = float(caster & 15);
+	}""" % [shadow_casters, shadow_casters]
 	if layer == "battle":
 		# A battle's scene, unlit, in its frame's drawing order: each primitive's place in the order (CUSTOM1.w, later
 		# more) is its depth, so the later covers the earlier as on the PS1 (Godot's depth runs from 1 near to 0 far).
@@ -2499,6 +2530,27 @@ func _shader(layer: String, source: String, blend: int) -> Shader:
 	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
 	POSITION.z = clut.w * POSITION.w;"""
 	else:
+		if sprite_shadow_fix:
+			# The sun's shadow pass (an orthographic projection; the camera's is a perspective one): a sprite's piece (its
+			# normal is PushViewQuadAt's Facing, (0, 0.5, 0.866)) goes back from SPRITE_NEARER to where it stands, along the
+			# line from the camera (at the origin of the view space the scene is built in), so its shadow starts at its feet.
+			# The bridge gives each piece its character's feet in CUSTOM3 (w 1, xeno_session.cpp BuildWorld): there the
+			# character is also turned about the screen's vertical through its feet to face the sun (whose camera looks along
+			# its -Z: INV_VIEW_MATRIX's Z points back to it), so its shadow keeps the sprite's width at every angle of the
+			# camera. A bridge without the feet: the pieces only go back, as before.
+			vertex += """
+	if (PROJECTION_MATRIX[3][3] > 0.5 && (CUSTOM3.w > 0.5 || (abs(NORMAL.x) < 0.02 && abs(NORMAL.y - 0.5) < 0.02 && abs(NORMAL.z - 0.866) < 0.02))) {
+		VERTEX /= %s;
+		vec2 toward = INV_VIEW_MATRIX[2].xz;
+		if (CUSTOM3.w > 0.5 && dot(toward, toward) > 1e-4) {
+			toward = normalize(toward);
+			vec3 facing = vec3(toward.x, 0.0, toward.y);
+			vec3 across = vec3(toward.y, 0.0, -toward.x);
+			vec3 from_feet = VERTEX - CUSTOM3.xyz;
+			VERTEX = CUSTOM3.xyz + vec3(0.0, from_feet.y, 0.0) + from_feet.x * across + from_feet.z * facing;
+			NORMAL = facing;
+		}
+	}""" % str(SPRITE_NEARER)
 		# Light on what is opaque; what blends (windows, the compass, effects) stays as the game draws it.
 		modes += ", diffuse_lambert, specular_disabled" if lit and blend == 0 else ", unshaded"
 		modes += (", " + mode) if mode != "" else ""

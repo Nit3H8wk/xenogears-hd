@@ -52,6 +52,14 @@ draws the 2D layer on a canvas blended in 8-bit PS1 colour arithmetic (checked a
 core's PCM into an `AudioStreamGenerator` with about four vblanks of buffer. The whole VRAM is one texture; 4/8/15-bit
 pages and CLUTs are decoded in the shader (`game/shaders/vram.gdshaderinc`).
 
+Sun shadows (from issue #6, by thousandwheels-coder). The characters' sprites are drawn 3 % nearer the camera than
+where they stand, so the floor never covers their feet; in the sun's shadow pass they go back to their place and turn
+to face the sun about their feet (the bridge passes each character's feet in `CUSTOM3`), so the shadow starts at the
+feet and keeps the sprite's width. Scenery polygons the PS1 leaves undrawn (off screen, back faces) are still sent as
+shadow casters only (flag 16, 32 for a whole undrawn model) and kept in the shadow pass alone, so walls and roofs keep
+their shadows as the camera turns. `spriteshadow=0` and `shadowcasters=0` restore the old behaviour; `shadowcasters=2`
+also keeps whole undrawn models (a model hidden by its script could then cast a shadow).
+
 Keys: F2 light, F3 HD pack, F5 save state, F9 load newest state, F6 frame report, F7 brighten dark places,
 F8 battle flashes (as in the game / weak / off), F1 cheat panel, Tab fast-forward, F11 full screen. Every command-line argument is listed at the top of `main.gd`.
 

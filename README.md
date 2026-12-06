@@ -89,6 +89,8 @@ This mod is not an emulator. The game runs on top of the open-source core [Welta
 
 Thanks to the Godot team as well: the shell is built on it.
 
+Thanks to [thousandwheels-coder](https://github.com/thousandwheels-coder) for the sun shadow fixes (characters' shadows start at their feet, walls and roofs keep their shadows as the camera turns), sent in [issue #6](https://github.com/Vermili0n/xenogears-hd/issues/6).
+
 ## What is here
 
 - **The port.** A Godot shell and a bridge to the Weltall core, with our patches to the core.

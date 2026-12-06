@@ -112,6 +112,13 @@ namespace Xeno
 		constexpr float FlagSemiAll = 4.0f;
 		/** The texels wrap in a texture window (C2: the window's offset, then the bits of a texel coordinate it replaces). */
 		constexpr float FlagWindow = 8.0f;
+		/**
+		 * A scenery polygon the PS1 leaves undrawn this frame (the camera does not see it) given to Godot only as a shadow
+		 * caster: main.gd's world shader keeps it in the sun's shadow pass and collapses it everywhere else (BuildWorld).
+		 */
+		constexpr float FlagShadowOnly = 16.0f;
+		/** With FlagShadowOnly: its whole model is undrawn (drop bit 1: hidden by its script, or off screen); main.gd keeps it only with shadowcasters=2. */
+		constexpr float FlagShadowModel = 32.0f;
 
 		/**
 		 * XENO_FLASH_COUNT=1 (for checks): what draws a colour over the whole screen, counted over the process and printed on
@@ -814,7 +821,7 @@ namespace Xeno
 				{
 					std::error_code Quiet;
 					Seen += Utf8Of(It->path()) + '|' + std::to_string(It->is_regular_file(Quiet) ? It->file_size(Quiet) : 0) + '|'
-						+ std::to_string(It->last_write_time(Quiet).time_since_epoch().count()) + '\n';
+						+ std::to_string(static_cast<long long>(It->last_write_time(Quiet).time_since_epoch().count())) + '\n';
 				}
 			}
 			return Seen;
@@ -947,6 +954,8 @@ namespace Xeno
 		int SceneryLaid = 0;
 		/** Field scenery corners whose join does not hold this frame, drawn at their own model's place (FFrameInfo::SceneryUnjoined). */
 		int SceneryUnjoined = 0;
+		/** Field scenery polygons undrawn by the PS1 given to Godot as shadow casters only (BuildWorld, FlagShadowOnly). */
+		int SceneryShadowOnly = 0;
 		/** The last BuildWorld's triangles that blend (not opaque). */
 		int WorldBlended = 0;
 		/**
@@ -3188,7 +3197,7 @@ namespace Xeno
 		 */
 		void PushViewQuad(FCollector& Into, const FVram& Vram, const FGteMatrix& Matrix, const std::array<FGteVector, 4>& Corners,
 			const std::array<std::array<int16, 2>, 4>& Texels, uint16 PageAttribute, uint16 ClutAttribute, bool bPortRows, uint32 Color, bool bRaw,
-			bool bSemi, bool bSprite, bool bPackPicture = true, float Nearer = 1.0f)
+			bool bSemi, bool bSprite, bool bPackPicture = true, float Nearer = 1.0f, const std::array<float, 4>* Pivot = nullptr)
 		{
 			std::array<std::array<float, 3>, 4> Places{};
 			for (std::size_t Corner = 0; Corner < 4; ++Corner)
@@ -3199,13 +3208,13 @@ namespace Xeno
 					Axis *= Nearer;
 				}
 			}
-			PushViewQuadAt(Into, Vram, Places, Texels, PageAttribute, ClutAttribute, bPortRows, Color, bRaw, bSemi, bSprite, bPackPicture);
+			PushViewQuadAt(Into, Vram, Places, Texels, PageAttribute, ClutAttribute, bPortRows, Color, bRaw, bSemi, bSprite, bPackPicture, Pivot);
 		}
 
 		/** PushViewQuad with its corners already placed (Godot's view space, or the battle's 2D layer's pixels). */
 		void PushViewQuadAt(FCollector& Into, const FVram& Vram, const std::array<std::array<float, 3>, 4>& Places,
 			std::array<std::array<int16, 2>, 4> Texels, uint16 PageAttribute, uint16 ClutAttribute, bool bPortRows, uint32 Color, bool bRaw,
-			bool bSemi, bool bSprite, bool bPackPicture)
+			bool bSemi, bool bSprite, bool bPackPicture, const std::array<float, 4>* Pivot = nullptr)
 		{
 			if (bSprite)
 			{
@@ -3224,6 +3233,12 @@ namespace Xeno
 			SetPage(Look, Page, Clut);
 			Look.Flags = (bRaw ? FlagRaw : 0.0f) + (bSemi ? FlagSemi : 0.0f);
 			Look.Order = CurrentOrder;
+			if (Pivot != nullptr)
+			{
+				// A field character's piece: where its character stands (its feet, Godot's view space, w 1), CUSTOM3 for the
+				// display's shadow pass (main.gd turns the character to face the sun there). The world's surfaces have no area.
+				Look.Area = *Pivot;
+			}
 			int16 MinU = 255, MinV = 255, MaxU = 0, MaxV = 0;
 			for (const auto& Texel : Texels)
 			{
@@ -5502,6 +5517,22 @@ namespace Xeno
 		{
 			I.Library = FGameLibrary::Scan(std::filesystem::u8path(GamesFolder));
 			I.Disc = I.Library.Find(EDiscRelease::UsaDisc1);
+			if (I.Disc == nullptr)
+			{
+				// Fallback: the disc 1 SurveyDiscs recognizes (a patched copy, the FR undub) but Find does not return.
+				const std::filesystem::path File = Xeno::SurveyDiscs(std::filesystem::u8path(GamesFolder)).First(Xeno::EDiscKind::UsaDisc1);
+				if (!File.empty())
+				{
+					auto Image = FCdImage::Open(File);
+					auto Disc = Image ? FIso9660::Open(std::move(*Image)) : TResult<FIso9660>(MakeError("unreadable"));
+					if (Disc)
+					{
+						I.TranslationDisc = std::make_unique<FIso9660>(std::move(*Disc));
+						I.Disc = I.TranslationDisc.get();
+						std::fprintf(stderr, "xeno: USA disc 1 opened directly: %s\n", FImpl::Utf8Of(File).c_str());
+					}
+				}
+			}
 			if (I.Disc == nullptr)
 			{
 				return "USA disc 1 not found in " + GamesFolder;
@@ -8057,7 +8088,7 @@ namespace Xeno
 		I.SpritePieces = I.SpriteHd = I.SpritePartial = I.SpriteVram = I.SpriteNoUpload = I.SpriteAllInPack = I.SpriteSplitGaps = 0;
 		I.SpriteWaiting = 0;
 		I.SpritePadded = 0;
-		I.SceneryHd = I.SceneryVram = I.SceneryHdMixed = I.SceneryLaid = I.SceneryUnjoined = 0;
+		I.SceneryHd = I.SceneryVram = I.SceneryHdMixed = I.SceneryLaid = I.SceneryUnjoined = I.SceneryShadowOnly = 0;
 		I.Waiting = 0;
 		I.FrameHits.clear();
 		I.PageStates.clear();
@@ -8301,6 +8332,55 @@ namespace Xeno
 			}
 		}
 
+		// Shadow casters (the port's, not the PS1's): the scene's opaque polygons the original leaves undrawn this frame
+		// because the camera does not see them (off screen, a back face, at or behind the eye, past the far bucket) still
+		// stand where the sun sees them. Left out, a building's walls and roof cast their shadow or not as the camera turns.
+		// They go with FlagShadowOnly (main.gd keeps them in the sun's shadow pass only), at their place as built (never
+		// laid: LayScenery takes the drawn polygons alone), and a polygon of a model undrawn as a whole (drop bit 1) with
+		// FlagShadowModel too. Not in a frame report (its text lists what the PS1 draws). XENO_NO_SHADOW_CASTERS=1: none.
+		static const bool bNoShadowCasters = std::getenv("XENO_NO_SHADOW_CASTERS") != nullptr;
+		if (!bNoShadowCasters && I.Report == nullptr)
+		{
+			for (std::size_t Number = 0; Number < Scene.Polygons.size(); ++Number)
+			{
+				const FFieldPolygonView& View = Scenery.Polygons[Number];
+				if (View.bDrawn)
+				{
+					continue;
+				}
+				const FFieldScenePolygon& Polygon = Scene.Polygons[Number];
+				if ((Polygon.Packet.Code & 2) != 0)
+				{
+					continue; // semi-transparent: Godot casts no shadow from a blending surface
+				}
+				const FMdlPart& Part = Scene.PartOf(Scene.Objects[Polygon.Object]);
+				const FMdlPrimitive& Primitive = Part.Primitives[Polygon.Primitive];
+				const FMdlPrimitiveTraits& Traits = Primitive.Traits();
+				std::array<std::array<float, 3>, 4> At{};
+				if (PlaceCorners(Number, At) != Traits.Corners)
+				{
+					continue;
+				}
+				FLook Look;
+				const bool bRaw = (Polygon.Packet.Code & 1) != 0;
+				Look.Flags = (bRaw ? FlagRaw : 0.0f) + FlagShadowOnly + ((View.Dropped & 1) != 0 ? FlagShadowModel : 0.0f);
+				if (Traits.bTextured)
+				{
+					SetPage(Look, Polygon.Page, Polygon.Clut);
+				}
+				std::array<FCorner, 4> Corners{};
+				for (std::size_t Corner = 0; Corner < Traits.Corners; ++Corner)
+				{
+					Corners[Corner].Pos = ToGodot({At[Corner][0], At[Corner][1], At[Corner][2]});
+					Corners[Corner].Color = ColorOf(View.Colors[Traits.bGouraud ? Corner : 0]);
+					Corners[Corner].U = Primitive.Uvs[Corner].U;
+					Corners[Corner].V = Primitive.Uvs[Corner].V;
+				}
+				I.PushScenery(Into, Vram, Corners, Traits.Corners, Look, Traits.bTextured, Polygon.Page, Polygon.Clut, EBlend::Opaque);
+				++I.SceneryShadowOnly;
+			}
+		}
+
 		// The characters' sprites and shadows: quads already in view space. A character's key is its actor << 3 and its pass
 		// (FieldFrameCapture.cpp); soft shadows go only under actors drawn this frame, not under ones kept invisible.
 		constexpr uint32 KeyShift = 3;
@@ -8317,6 +8397,37 @@ namespace Xeno
 		// each quad a hair nearer than the next, as the PS1 draws a sprite's first pieces over its later ones (their cells
 		// overlap where a mirrored piece keeps its whole cell).
 		const std::size_t QuadCount = Frame->Quads.size();
+		// Each character's feet in Godot's view space, where it stands (not Nearer): its pieces' lowest point, midway
+		// between their left and right, at their mean depth; w 1 marks it. The display's shadow pass turns the character's
+		// pieces about it to face the sun, so its shadow keeps the sprite's width whatever the camera's angle.
+		std::vector<std::array<float, 4>> Feet(Frame->Characters.size(), std::array<float, 4>{0.0f, 0.0f, 0.0f, -1.0f});
+		{
+			std::vector<std::array<float, 5>> Bounds(Frame->Characters.size(), std::array<float, 5>{1e30f, -1e30f, 1e30f, 0.0f, 0.0f});
+			for (const FFieldCharacterQuad& Character : Frame->Quads)
+			{
+				if (Character.Character >= Frame->Characters.size() || Frame->Characters[Character.Character].bOnFloor)
+				{
+					continue;
+				}
+				std::array<float, 5>& Box = Bounds[Character.Character];
+				for (std::size_t Corner = 0; Corner < 4; ++Corner)
+				{
+					const std::array<float, 3> At = ToGodot(ViewPoint(Character.Quad.Matrix, Character.Quad.Corners[Corner]));
+					Box[0] = std::min(Box[0], At[0]);
+					Box[1] = std::max(Box[1], At[0]);
+					Box[2] = std::min(Box[2], At[1]);
+					Box[3] += At[2];
+					Box[4] += 1.0f;
+				}
+			}
+			for (std::size_t Index = 0; Index < Bounds.size(); ++Index)
+			{
+				if (Bounds[Index][4] > 0.0f)
+				{
+					Feet[Index] = {(Bounds[Index][0] + Bounds[Index][1]) * 0.5f, Bounds[Index][2], Bounds[Index][3] / Bounds[Index][4], 1.0f};
+				}
+			}
+		}
 		for (std::size_t Number = 0; Number < QuadCount; ++Number)
 		{
 			const FFieldCharacterQuad& Character = Frame->Quads[Number];
@@ -8341,7 +8452,8 @@ namespace Xeno
 				I.DumpPath = "from VRAM (shadow)";
 			}
 			I.PushViewQuad(Into, Vram, Quad.Matrix, Quad.Corners, Texels, Quad.TexturePage, Quad.Clut, true, Quad.ColorCode & 0xFFFFFF,
-				(Quad.ColorCode >> 24 & 1) != 0, (Quad.ColorCode >> 25 & 1) != 0, !bShadow, !bShadow, bShadow ? 1.0f : Nearer);
+				(Quad.ColorCode >> 24 & 1) != 0, (Quad.ColorCode >> 25 & 1) != 0, !bShadow, !bShadow, bShadow ? 1.0f : Nearer,
+				!bShadow && Character.Character < Feet.size() && Feet[Character.Character][3] > 0.0f ? &Feet[Character.Character] : nullptr);
 			if (I.Report != nullptr)
 			{
 				// A frame report's line per sprite piece (as XENO_DUMP_2D's battle quads): whose, its texels, the path they took.
