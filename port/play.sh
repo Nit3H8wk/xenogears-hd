@@ -22,4 +22,24 @@ if [ -z "$GODOT" ]; then
 	echo "Godot not found: put the 4.7 linux binary at tools/godot/godot, or install godot on PATH." >&2
 	exit 1
 fi
-exec "$GODOT" --path "$DIR/game" -- map=4 reports=out/frame_reports "$@"
+# Display driver: under a Wayland session the game draws natively through Wayland when the binary offers it (Godot
+# 4.3+ on Linux); X11 — XWayland under a Wayland session — otherwise. XENO_DISPLAY_DRIVER overrides the choice:
+# "wayland" forces native, "x11" forces XWayland.
+DRIVER=""
+case "${XENO_DISPLAY_DRIVER:-}" in
+	wayland|x11)
+		DRIVER="$XENO_DISPLAY_DRIVER"
+		;;
+	*)
+		if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+			if "$GODOT" --help 2>/dev/null | grep -q '"wayland"'; then
+				DRIVER=wayland
+			fi
+		fi
+		;;
+esac
+if [ -n "$DRIVER" ]; then
+	exec "$GODOT" --display-driver "$DRIVER" --path "$DIR/game" -- map=4 reports=out/frame_reports "$@"
+else
+	exec "$GODOT" --path "$DIR/game" -- map=4 reports=out/frame_reports "$@"
+fi

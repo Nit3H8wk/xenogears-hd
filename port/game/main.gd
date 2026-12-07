@@ -528,6 +528,10 @@ var title_shown := ""
 
 
 func _ready() -> void:
+	# The title from the first moment, before anything can fail or take its time: Godot's own default for a project run
+	# unexported carries a "(DEBUG)" label and the project's name ("Xeno Port"), not the game's. _show_title() below
+	# replaces it once the game is up, with the title showing the live F2/F3/F7/F8 levels.
+	_set_title("Xenogears HD")
 	var args := {}
 	for arg in OS.get_cmdline_user_args():
 		var pair := arg.split("=", true, 1)
