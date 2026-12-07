@@ -33,7 +33,14 @@ def sheet(name, shots):
     w, h = images[0][1].size
     cw, ch = min(w, 640), min(h, 480)
     box = ((w - cw) // 2, (h - ch) // 2, (w + cw) // 2, (h + ch) // 2)
-    font = ImageFont.truetype('C:/Windows/Fonts/arial.ttf', 18)
+    # The Windows path first; DejaVu where that is not found, the bitmap default where no TrueType font is.
+    font = ImageFont.load_default()
+    for candidate in ('C:/Windows/Fonts/arial.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf', 'DejaVuSans.ttf', 'arial.ttf'):
+        try:
+            font = ImageFont.truetype(candidate, 18)
+            break
+        except OSError:
+            pass
     out = Image.new('RGB', (cw * len(images), ch + 30), (20, 20, 20))
     draw = ImageDraw.Draw(out)
     for i, (label, image) in enumerate(images):

@@ -1,15 +1,17 @@
 # Building the port
 
-This describes how the port in `port/` was built on the author's machine (Windows 10, x64). It has been built on
-that one machine only. A build from this repository on another machine has **not been verified**; the steps below
-are the ones the author used, written out.
+This describes how the port in `port/` was built: on the author's machine (Windows 10, x64) and on Arch Linux
+(x64 — GCC 16.2, CMake 4.5.1, Ninja, Godot 4.7.2 from the distribution's package). The steps below are the ones
+used, written out. On Linux the build, `xeno_check` and the game reaching its "no disc" window were verified;
+playing with a disc image has not been tried there.
 
 ## What you need
 
 | Tool | Version used | Notes |
 |---|---|---|
-| Windows | 10 / 11, 64-bit | the bridge and the batch files are Windows-only |
-| Godot | 4.7.2 stable (win64, standard build, not .NET) | the editor/runtime binary is not in the repository |
+| Windows | 10 / 11, 64-bit | the prebuilt mod and the batch files; the bridge builds on Linux too (below) |
+| Linux | Arch x64 — GCC 16.2, CMake 4.5.1, Ninja | the bridge and `play.sh`; see "Building the bridge on Linux" |
+| Godot | 4.7.2 stable (win64, standard build, not .NET) | the editor/runtime binary is not in the repository; on Linux the distribution's `godot` package answers |
 | MSVC | Visual Studio Build Tools 2026 (18.4), MSVC 19.50, Windows SDK 10.0.26100 | C++20 |
 | CMake | 4.2.3 (the one shipped with the Build Tools); `bridge/CMakeLists.txt` asks for 3.25+ | generator "Visual Studio 18 2026" |
 | Git | any recent | for the two clones and `git am` |
@@ -79,6 +81,36 @@ The core is compiled the way Weltall's own `Tests/CMakeLists.txt` compiles it (`
 godot-cpp's static CRT; `/GR-` is kept off the godot-cpp side, which needs RTTI. The DLL and `xeno_check.exe` link
 the CRT statically and import only `KERNEL32` (checked with `dumpbin /dependents` on the author's build).
 
+## Building the bridge on Linux
+
+The same tree builds with GCC or Clang (C++20), CMake 3.25+ and Ninja or Make. Verified on Arch Linux x64
+(GCC 16.2, CMake 4.5.1, Ninja): the build, `xeno_check`, and the game reaching its "no disc" window in Godot
+4.7.2 (the distribution's package). Playing with a disc image has not been tried there.
+
+```
+cd port/bridge
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+```
+
+Outputs:
+
+- `port/game/bin/libxeno_bridge.so` — the GDExtension `game/xeno.gdextension` loads on Linux (its `linux.*`
+  entries). `-DXENO_BIN=<folder>` writes it elsewhere, as on Windows.
+- `port/bridge/build/` — the same headless tools as on Windows, without `.exe`.
+
+The core is compiled the way Weltall's own `Tests/CMakeLists.txt` compiles it for a non-MSVC compiler
+(`-fno-exceptions` PUBLIC, `-fno-rtti` PRIVATE, `-Wall -Wextra -Wpedantic -Wshadow -Werror`), position-independent
+for the shared bridge; godot-cpp keeps RTTI as always.
+
+Run the game with `port/play.sh`, the counterpart of `play.cmd` and taking the same arguments; it looks for a
+Godot 4.7.x binary in `tools/godot/godot`, then any `godot` / `godot4` on `PATH`. The start-up check works as on
+Windows:
+
+```
+port/bridge/build/xeno_check check <root>
+```
+
 ## Godot
 
 Put the Godot 4.7.2 binaries into `port/tools/godot/`:
@@ -103,8 +135,8 @@ On the author's machine `--headless --import` exits with an access violation (co
 
 No game data is in this repository or in the releases. You need an image of your own disc.
 
-- **USA disc 1** (BIN+CUE or CHD): by default `play.cmd` looks in `port/weltall/Games/` (ignored by Weltall's git).
-  With `games=<folder>` it looks elsewhere. ISO/IMG are read too, but the movies then have no sound.
+- **USA disc 1** (BIN+CUE or CHD): by default the launchers (`play.cmd`, `play.sh`) look in `port/weltall/Games/`
+  (ignored by Weltall's git). With `games=<folder>` they look elsewhere. ISO/IMG are read too, but the movies then have no sound.
 - **Russian fan translation, disc 1**: the default `lang=ru` expects `port/games_ru/xenogears_rus_xz.CUE`
   (`rus=<image>` for another place). Without it the USA text plays (a warning is logged).
 - `lang=auto` finds the discs in the games folder by their content (the translation's disc 1 first, then USA).

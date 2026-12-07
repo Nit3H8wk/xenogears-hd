@@ -1,5 +1,5 @@
 # The Godot bridge: godot-cpp (tag godot-4.5-stable) + WeltallCore built from weltall/Source with the core's own rules.
-# Output: game/bin/xeno_bridge.dll, which game/xeno.gdextension loads.
+# Output: game/bin/xeno_bridge.dll (Windows) or game/bin/libxeno_bridge.so (Linux), which game/xeno.gdextension loads.
 cmake_minimum_required(VERSION 3.25)
 project(XenoBridge LANGUAGES CXX)
 
@@ -11,28 +11,54 @@ add_subdirectory(godot-cpp)
 # WeltallCore as weltall/Tests/CMakeLists.txt builds it (no exceptions, no RTTI, warnings as errors), here with
 # godot-cpp's static CRT so the two link together.
 set(WELTALL "${CMAKE_CURRENT_SOURCE_DIR}/../weltall")
-string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+if(MSVC)
+	string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS "${WELTALL}/Source/WeltallCore/Private/*.cpp")
 add_library(WeltallCore STATIC ${CORE_SOURCES} "${WELTALL}/Tests/Support/NewGameParty.cpp")
+# The bridge is a shared library on Linux, so the core's objects must be position-independent there
+# (a no-op on Windows, where the DLL's loader relocates code as it likes).
+set_target_properties(WeltallCore PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(WeltallCore PUBLIC "${WELTALL}/Source/WeltallCore/Public" "${WELTALL}/Tests" PRIVATE "${WELTALL}/Source/WeltallCore/Private")
 # No RTTI stays the core's own (and the session's, which only talks to it): godot-cpp's classes need RTTI (Wrapped uses dynamic_cast).
-target_compile_options(WeltallCore PUBLIC /EHs-c- /utf-8 /permissive- /MP /Z7 PRIVATE /GR- /W4 /WX)
-set_source_files_properties(src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp PROPERTIES COMPILE_OPTIONS /GR-)
+if(MSVC)
+	target_compile_options(WeltallCore PUBLIC /EHs-c- /utf-8 /permissive- /MP /Z7 PRIVATE /GR- /W4 /WX)
+	set_source_files_properties(src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp PROPERTIES COMPILE_OPTIONS /GR-)
+	# _HAS_EXCEPTIONS=0 only means anything to the MSVC STL.
+	target_compile_definitions(WeltallCore PUBLIC _HAS_EXCEPTIONS=0 WELTALLCORE_API=)
+else()
+	# The same rules on GCC and Clang, spelled the way weltall/Tests/CMakeLists.txt spells them for a non-MSVC
+	# compiler. -fno-exceptions stays PUBLIC as /EHs-c- did, so everything linking the core never throws through it;
+	# -fno-rtti stays PRIVATE as /GR- did. /utf-8 has no counterpart: UTF-8 is the source charset on Linux anyway.
+	target_compile_options(WeltallCore PUBLIC -fno-exceptions PRIVATE -fno-rtti -Wall -Wextra -Wpedantic -Wshadow -Werror)
+	set_source_files_properties(src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
+	target_compile_definitions(WeltallCore PUBLIC WELTALLCORE_API=)
+endif()
 # The session reads the core's own layout of the game state's records (Game/GameStateLayout.h, a header of its private sources).
 set_property(SOURCE src/xeno_session.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${WELTALL}/Source/WeltallCore/Private")
-target_compile_definitions(WeltallCore PUBLIC _HAS_EXCEPTIONS=0 WELTALLCORE_API=)
 
 # bc7decomp (MIT or public domain, third_party/bc7decomp/SOURCE.txt) decodes the pack's BC7 pictures.
 add_library(xeno_bridge SHARED src/register_types.cpp src/xeno_core.cpp src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp third_party/bc7decomp/bc7decomp.cpp)
 target_link_libraries(xeno_bridge PRIVATE godot::cpp WeltallCore)
-target_compile_options(xeno_bridge PRIVATE /W3 /MP)
-# Symbols in Release too (/Z7 in the objects, the PDB beside the build): crashes inside Godot need them.
-target_link_options(xeno_bridge PRIVATE /DEBUG /OPT:REF /OPT:ICF)
-# XENO_BIN: where the DLL goes (a second build folder can put it into a copy of game/ while the game runs from game/).
-set(XENO_BIN "${CMAKE_CURRENT_SOURCE_DIR}/../game/bin" CACHE PATH "Where xeno_bridge.dll is written")
+if(MSVC)
+	target_compile_options(xeno_bridge PRIVATE /W3 /MP)
+	# Symbols in Release too (/Z7 in the objects, the PDB beside the build): crashes inside Godot need them.
+	target_link_options(xeno_bridge PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+else()
+	# -Wall without -Werror, as /W3 was: warnings shown, the build kept (u8path is deprecated in C++20 and used on purpose).
+	target_compile_options(xeno_bridge PRIVATE -Wall)
+endif()
+# XENO_BIN: where the library goes (a second build folder can put it into a copy of game/ while the game runs from game/).
+set(XENO_BIN "${CMAKE_CURRENT_SOURCE_DIR}/../game/bin" CACHE PATH "Where xeno_bridge.dll / libxeno_bridge.so is written")
 set(BIN "${XENO_BIN}")
-set_target_properties(xeno_bridge PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${BIN}" RUNTIME_OUTPUT_DIRECTORY_DEBUG "${BIN}"
-	RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${BIN}" PDB_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/pdb")
+# The DLL lands with RUNTIME_OUTPUT_DIRECTORY on Windows, the .so with LIBRARY_OUTPUT_DIRECTORY on Linux; both go
+# straight into ${BIN}, no per-config subfolder (Ninja and Makefiles are single-config generators).
+set_target_properties(xeno_bridge PROPERTIES
+	RUNTIME_OUTPUT_DIRECTORY_RELEASE "${BIN}" RUNTIME_OUTPUT_DIRECTORY_DEBUG "${BIN}"
+	RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${BIN}"
+	LIBRARY_OUTPUT_DIRECTORY_RELEASE "${BIN}" LIBRARY_OUTPUT_DIRECTORY_DEBUG "${BIN}"
+	LIBRARY_OUTPUT_DIRECTORY_RELWITHDEBINFO "${BIN}"
+	PDB_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/pdb")
 
 # The session alone, without Godot: what goes wrong in the core shows here first. (Every target with the session has the
 # disc survey too: the session's drive finds the other disc by content, xeno_discs.cpp.)

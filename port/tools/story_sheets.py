@@ -16,7 +16,14 @@ def main():
     folder = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'out', 'shots', 'task7', 'story')
     prefix = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'out', 'shots', 'task7', 'story_sheet')
     names = sorted(n for n in os.listdir(folder) if n.endswith('.png') and not n.startswith('_'))
-    font = ImageFont.truetype('C:/Windows/Fonts/arial.ttf', 14)
+    # The Windows path first; DejaVu where that is not found, the bitmap default where no TrueType font is.
+    font = ImageFont.load_default()
+    for candidate in ('C:/Windows/Fonts/arial.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf', 'DejaVuSans.ttf', 'arial.ttf'):
+        try:
+            font = ImageFont.truetype(candidate, 14)
+            break
+        except OSError:
+            pass
     per = COLUMNS * ROWS
     for sheet in range(0, len(names), per):
         chunk = names[sheet:sheet + per]

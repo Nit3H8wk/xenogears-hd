@@ -1,7 +1,9 @@
 // The mod folder's start-up check, for its batch file (a batch cannot look inside a disc image): the disc images in
-// <root>\Games found by their content (SurveyDiscs, as the game finds them, lang=auto), the HD pack's folder, and the
-// batch's own lines, all said in Russian or English (the shell's rule, ChooseLanguage) through the console's
-// wide-character API (any code page), or as UTF-8 when the output is redirected to a file.
+// <root>/Games found by their content (SurveyDiscs, as the game finds them, lang=auto), the HD pack's folder, and the
+// batch's own lines, all said in Russian or English (the shell's rule, ChooseLanguage). On Windows they go through the
+// console's wide-character API (any code page), or as UTF-8 when the output is redirected to a file; on Linux they go
+// out as UTF-8 straight to the terminal or the pipe, which read UTF-8 as it is, and the shell's rule reads the locale
+// (LC_ALL, LC_MESSAGES, LANG) instead of Windows' language.
 //
 //   xeno_check check <root> [ui=ru|en] [...]   what the game will play; exit code 0 Russian, 1 English, 2 nothing playable
 //   xeno_check say <line> [arg...] [game=ru|en] [ui=ru|en] [...]
@@ -15,8 +17,10 @@
 #include "Media/CdImage.h"
 #include "Media/Iso9660.h"
 
-#define NOMINMAX
-#include <windows.h>
+#ifdef _WIN32
+	#define NOMINMAX
+	#include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -25,6 +29,13 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+// The entry point's argument characters: wide on Windows (wmain), the locale's UTF-8 bytes on Linux (main).
+#ifdef _WIN32
+	using FArgChar = wchar_t;
+#else
+	using FArgChar = char;
+#endif
 
 namespace
 {
@@ -63,9 +74,11 @@ namespace
 										 "the image everything was checked with: xenogears_rus_xz2.BIN (+ .CUE), 688,726,752 bytes,\n"
 										 "     SHA-1 40f9437e4201d3dbc3402f126277461051ec9596"};
 
-	/** Text to the console: wide characters when it is one, UTF-8 bytes when the output goes to a file or a pipe. */
+	/** Text to the console: wide characters on a Windows console, UTF-8 bytes everywhere else (a file, a pipe, a
+	 *  Linux terminal — they all read UTF-8 as it is). */
 	void Say(std::string_view Utf8)
 	{
+#ifdef _WIN32
 		const HANDLE Out = GetStdHandle(STD_OUTPUT_HANDLE);
 		DWORD Mode = 0;
 		if (GetConsoleMode(Out, &Mode))
@@ -81,11 +94,19 @@ namespace
 			DWORD Written = 0;
 			WriteFile(Out, Utf8.data(), static_cast<DWORD>(Utf8.size()), &Written, nullptr);
 		}
+#else
+		std::fwrite(Utf8.data(), 1, Utf8.size(), stdout);
+		std::fflush(stdout);
+#endif
 	}
 
 	void SayLine(const std::string& Utf8 = {})
 	{
+#ifdef _WIN32
 		Say(Utf8 + "\r\n");
+#else
+		Say(Utf8 + "\n");
+#endif
 	}
 
 	std::string Text(const std::filesystem::path& Path)
@@ -94,18 +115,23 @@ namespace
 		return std::string(Name.begin(), Name.end());
 	}
 
-	/** A command-line argument (wide, as Windows gives it) as a path. */
-	std::filesystem::path PathArgument(const wchar_t* Argument)
+	/** A command-line argument (wide on Windows, the locale's UTF-8 bytes on Linux) as a path. */
+	std::filesystem::path PathArgument(const FArgChar* Argument)
 	{
 		return std::filesystem::path(Argument);
 	}
 
-	std::string Utf8Of(const wchar_t* Wide)
+	std::string Utf8Of(const FArgChar* Argument)
 	{
-		const int Length = WideCharToMultiByte(CP_UTF8, 0, Wide, -1, nullptr, 0, nullptr, nullptr);
+#ifdef _WIN32
+		const int Length = WideCharToMultiByte(CP_UTF8, 0, Argument, -1, nullptr, 0, nullptr, nullptr);
 		std::string Out(static_cast<std::size_t>(std::max(Length - 1, 0)), '\0');
-		WideCharToMultiByte(CP_UTF8, 0, Wide, -1, Out.data(), Length, nullptr, nullptr);
+		WideCharToMultiByte(CP_UTF8, 0, Argument, -1, Out.data(), Length, nullptr, nullptr);
 		return Out;
+#else
+		// Linux hands the arguments over as the locale's bytes already; a UTF-8 locale gives UTF-8 unchanged.
+		return Argument ? std::string(Argument) : std::string();
+#endif
 	}
 
 	bool StartsWith(const std::string& Text, std::string_view Prefix)
@@ -114,7 +140,7 @@ namespace
 	}
 
 	/** The value of <key>=<value> among the arguments after the command's first (the last one given), "" if none. */
-	std::string Option(int Count, wchar_t** Arguments, std::string_view Key)
+	std::string Option(int Count, FArgChar** Arguments, std::string_view Key)
 	{
 		std::string Found;
 		for (int Index = 3; Index < Count; ++Index)
@@ -129,12 +155,27 @@ namespace
 	}
 
 	/** The shell's rule (main.gd _choose_ui) without the player's choice kept by the game: ui=ru|en; else Russian where the
-	 *  Russian translation's disc 1 is played or Windows' own language (GetUserDefaultUILanguage) is Russian; else English. */
-	void ChooseLanguage(int Count, wchar_t** Arguments, bool RussianGame)
+	 *  Russian translation's disc 1 is played or the system's own language is Russian (GetUserDefaultUILanguage on Windows,
+	 *  the LC_ALL / LC_MESSAGES / LANG locale on Linux); else English. */
+	void ChooseLanguage(int Count, FArgChar** Arguments, bool RussianGame)
 	{
 		const std::string Ui = Option(Count, Arguments, "ui=");
-		const bool WindowsRussian = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
-		InEnglish = Ui == "en" || (Ui != "ru" && !RussianGame && !WindowsRussian);
+#ifdef _WIN32
+		const bool SystemRussian = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
+#else
+		const char* Locale = std::getenv("LC_ALL");
+		if (Locale == nullptr || *Locale == '\0')
+		{
+			Locale = std::getenv("LC_MESSAGES");
+		}
+		if (Locale == nullptr || *Locale == '\0')
+		{
+			Locale = std::getenv("LANG");
+		}
+		const std::string_view Tag = Locale != nullptr ? std::string_view(Locale) : std::string_view();
+		const bool SystemRussian = Tag.substr(0, 2) == "ru";
+#endif
+		InEnglish = Ui == "en" || (Ui != "ru" && !RussianGame && !SystemRussian);
 	}
 
 	/** Why an image is not played (Weltall's notes and the bridge's, FGameLibrary / SurveyDiscs). */
@@ -183,7 +224,7 @@ namespace
 		return Note;
 	}
 
-	int Check(const std::filesystem::path& Root, int Count, wchar_t** Arguments)
+	int Check(const std::filesystem::path& Root, int Count, FArgChar** Arguments)
 	{
 		const std::filesystem::path Games = Root / "Games";
 		std::error_code Error;
@@ -290,7 +331,7 @@ namespace
 		return Verdict;
 	}
 
-	int SayLineOf(int Count, wchar_t** Arguments)
+	int SayLineOf(int Count, FArgChar** Arguments)
 	{
 		const std::string Line = Utf8Of(Arguments[2]);
 		const std::string First = Count > 3 ? Utf8Of(Arguments[3]) : std::string();
@@ -345,17 +386,22 @@ namespace
 	}
 }
 
-int wmain(int Count, wchar_t** Arguments)
+#ifdef _WIN32
+	int wmain(int Count, wchar_t** Arguments)
+#else
+	int main(int Count, char** Arguments)
+#endif
 {
-	if (Count >= 3 && std::wstring_view(Arguments[1]) == L"check")
+	// Utf8Of on both: the command is compared as UTF-8, however the platform hands the arguments over.
+	if (Count >= 3 && Utf8Of(Arguments[1]) == "check")
 	{
 		return Check(PathArgument(Arguments[2]), Count, Arguments);
 	}
-	if (Count >= 3 && std::wstring_view(Arguments[1]) == L"say")
+	if (Count >= 3 && Utf8Of(Arguments[1]) == "say")
 	{
 		return SayLineOf(Count, Arguments);
 	}
-	if (Count >= 3 && std::wstring_view(Arguments[1]) == L"image")
+	if (Count >= 3 && Utf8Of(Arguments[1]) == "image")
 	{
 		return DescribeImage(PathArgument(Arguments[2]));
 	}

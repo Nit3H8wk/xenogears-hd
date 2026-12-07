@@ -71,7 +71,14 @@ def main():
         h = max(im.size[1] for _, im in images)
         sheet = Image.new('RGB', (w, h + 30), (20, 20, 20))
         draw = ImageDraw.Draw(sheet)
-        font = ImageFont.truetype('C:/Windows/Fonts/arial.ttf', 18)
+        # The Windows path first; DejaVu where that is not found, the bitmap default where no TrueType font is.
+        font = ImageFont.load_default()
+        for candidate in ('C:/Windows/Fonts/arial.ttf', '/usr/share/fonts/TTF/DejaVuSans.ttf', 'DejaVuSans.ttf', 'arial.ttf'):
+            try:
+                font = ImageFont.truetype(candidate, 18)
+                break
+            except OSError:
+                pass
         x = 0
         for label, im in images:
             draw.text((x + 8, 5), label, fill=(240, 240, 240), font=font)

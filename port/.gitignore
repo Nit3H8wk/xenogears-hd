@@ -23,6 +23,8 @@ out/
 
 # The HD pack (main.gd's default pack= is pack/ under root=): never in git
 /pack/
+# The HD pack as one zip read in place (often a link to wherever it was downloaded): never in git
+/XenogearsHD_pack.zip
 
 # The mod folder for another PC (tools\make_dist.py): game binaries, the pack, videos; never in git
 /dist/

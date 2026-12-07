@@ -12,7 +12,7 @@ extends Node3D
 ##   data/sprite_alias_table.csv, movies out/movies)
 ##   lang=ru|en|auto (auto: the discs in the games folder found by content, the Russian translation's disc 1 first)
 ##   ui=ru|en (the shell's own lines - the F1 panel, the notes, the window's title - in Russian or English for this run;
-##   else the player's choice on the F1 panel, else Russian where the translation plays or Windows is Russian, _choose_ui)
+##   else the player's choice on the F1 panel, else Russian where the translation plays or the system's language is Russian, _choose_ui)
 ##   rus=<image> (lang=ru: the translation's image, games_ru/xenogears_rus_xz.CUE)  alias_index=<file>  movies=<folder>
 ##   (disc 2 is taken by the bridge where the game asks for it, found by content: the translation's disc 2 in the folder
 ##   of rus= and then in games=, the USA's in games=; while it is missing a line over the game says where, _follow_disc)
@@ -548,9 +548,9 @@ func _ready() -> void:
 		print("xeno: discs in ", games, ": ", survey)
 		translation = survey.get("russian_disc_1", "")
 		if translation.is_empty() and String(survey.get("usa_disc_1", "")).is_empty():
-			# No disc open: the shell's language by Windows' alone.
+			# No disc open: the shell's language by the system's alone.
 			_choose_ui(args, "")
-			_fail_in_window(_t("В папке с образами нет диска 1 Xenogears: ни русского перевода, ни американского (USA).\n%s\n\nПоложите туда образ (BIN+CUE или CHD) и запустите игру снова. Подробнее — в ПРОЧТИ.txt.") % games.replace("/", "\\"))
+			_fail_in_window(_t("В папке с образами нет диска 1 Xenogears: ни русского перевода, ни американского (USA).\n%s\n\nПоложите туда образ (BIN+CUE или CHD) и запустите игру снова. Подробнее — в ПРОЧТИ.txt.") % _shown(games))
 			return
 	elif lang == "ru":
 		translation = _from_root(args.get("rus", RUSSIAN_DISC))
@@ -1512,7 +1512,7 @@ func _follow_disc(info: Dictionary) -> void:
 			print("xeno: disc %d found" % disc_noted)
 			_show_note(_t("Диск %d найден — нажмите «подтвердить» (X), и игра пойдёт дальше") % disc_noted)
 	else:
-		var folder: String = String(info.get("disc_wanted_folder", "")).replace("/", "\\")
+		var folder: String = _shown(String(info.get("disc_wanted_folder", "")))
 		disc_note_of = [wanted, info.get("disc_wanted_kind", "") == "rus", folder]
 		_say_disc_wanted()
 		print("xeno: disc %d wanted in %s" % [wanted, folder])
@@ -1887,7 +1887,7 @@ func _frame_report() -> void:
 	lines.append("build: %s" % _build_commit())
 	lines.append("text: %s, disc: %s" % [core.language(), disc_played])
 	# The disc in the drive (the second once the story or a save of it took it) and one the game waits on, if any.
-	lines.append("drive: disc %d (%s, %s)%s" % [int(before.get("drive_disc", 0)), before.get("drive_disc_id", ""), String(before.get("drive_disc_file", "")).replace("/", "\\"),
+	lines.append("drive: disc %d (%s, %s)%s" % [int(before.get("drive_disc", 0)), before.get("drive_disc_id", ""), _shown(String(before.get("drive_disc_file", ""))),
 		"; waiting on disc %d, not found in %s" % [int(before.get("disc_wanted", 0)), before.get("disc_wanted_folder", "")] if int(before.get("disc_wanted", 0)) > 0 else ""])
 	lines.append("settings: hd %s, sprites from the pack %s (F3 %s; pack %s, %d pictures, by content %s), light %s, dark places brightened %d (%s, F7), battle flashes %d (%s, F8), turbo %d (Tab adds x%d), hd_sync %s, palette hold %s, shell language %s (from %s)" % [hd, hd_sprites, HD_NAMES[_hd_level()], pack_path, core.pack_pictures(), alias_found if alias_on else "off", lit,
 		dark_level, DARK_NAMES[dark_level], flash_level, FLASH_NAMES[flash_level], turbo_rate, TURBO_KEY_RATE, hd_sync, "on" if core.palette_hold() else "off (palhold=0)", ui_lang, ui_from])
@@ -1993,6 +1993,13 @@ func _from_root(path: String) -> String:
 	return base.path_join(path).simplify_path()
 
 
+## A path as shown to the player (the window's lines, the notes over the game, the frame report): Windows speaks of
+## folders with backslashes and the mod's own notes know them; elsewhere the path stays as it is — a Linux path with
+## backslashes put into it is not that path.
+func _shown(path: String) -> String:
+	return path.replace("/", "\\") if OS.get_name() == "Windows" else path
+
+
 ## The game could not start (no disc, an image the core refuses): said in the window, in plain words, until the player
 ## closes it (the process then ends with code 2, which the mod's batch knows as "said already"). Unattended runs (a
 ## script, a shot, quit_after) end at once with code 1, as before.
@@ -2030,8 +2037,9 @@ func _notification(what: int) -> void:
 
 
 ## The pack as one zip, read in place (no 385,000 files to unpack): pack=<file>.zip, or <pack>.zip beside where the folder
-## goes (pack.zip next to Play.cmd), or the published XenogearsHD_pack.zip there as it was downloaded. Stored, not compressed,
-## as that file is (tools/make_pack_zip.py makes one). "" when there is none, or when the pack folder has files: the pack
+## goes (a pack.zip next to the launcher — Play.cmd on Windows, play.sh on Linux), or the published XenogearsHD_pack.zip
+## there as it was downloaded. Stored, not compressed, as that file is (tools/make_pack_zip.py makes one). "" when there
+## is none, or when the pack folder has files: the pack
 ## unpacked comes first (and the pictures one edits there as .png beside the pack's own), whatever zip lies beside it.
 func _pack_zip() -> String:
 	if pack_path.to_lower().ends_with(".zip"):
@@ -2135,10 +2143,11 @@ func _set_title(title: String) -> void:
 
 ## The shell's language (UI_EN): ui=ru|en on the command line; else the player's choice on the F1 panel (user://settings.cfg,
 ## written only when its button is pressed; runs with a script, a shot or quit_after never read it, as F7's and F8's);
-## else Russian where the Russian translation plays (disc "ru", core.language()) or Windows' own language is Russian,
-## English otherwise. disc "": no disc open yet (the window saying there is none), Windows' language alone.
+## else Russian where the Russian translation plays (disc "ru", core.language()) or the system's own language is
+## Russian (Windows' language on Windows, the locale on Linux — OS.get_locale_language reads either), English
+## otherwise. disc "": no disc open yet (the window saying there is none), the system's language alone.
 func _choose_ui(args: Dictionary, disc: String) -> void:
-	var windows := OS.get_locale_language()
+	var sys_lang := OS.get_locale_language()
 	var kept := ConfigFile.new()
 	if String(args.get("ui", "")) in ["ru", "en"]:
 		ui_lang = args["ui"]
@@ -2147,8 +2156,8 @@ func _choose_ui(args: Dictionary, disc: String) -> void:
 		ui_lang = kept.get_value("display", "ui")
 		ui_from = SETTINGS_FILE
 	else:
-		ui_lang = "ru" if disc == "ru" or windows == "ru" else "en"
-		ui_from = "the rule: disc %s, Windows %s" % [disc if not disc.is_empty() else "not open", windows]
+		ui_lang = "ru" if disc == "ru" or sys_lang == "ru" else "en"
+		ui_from = "the rule: disc %s, system %s" % [disc if not disc.is_empty() else "not open", sys_lang]
 	print("xeno: ui language %s (from %s)" % [ui_lang, ui_from])
 
 
@@ -2274,7 +2283,8 @@ void fragment() {
 
 
 func _input(event: InputEvent) -> void:
-	# Gamepads in the log (%APPDATA%/Godot/app_userdata/Xeno Port/logs): what each button and stick reports, to map them.
+	# Gamepads in the log (Windows: %APPDATA%/Godot/app_userdata/Xeno Port/logs; Linux:
+	# ~/.local/share/godot/app_userdata/Xeno Port/logs): what each button and stick reports, to map them.
 	if event is InputEventJoypadButton and event.pressed:
 		print("xeno: pad %d button %d" % [event.device, event.button_index])
 	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.5:

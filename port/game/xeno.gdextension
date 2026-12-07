@@ -8,3 +8,5 @@ reloadable = false
 
 windows.debug.x86_64 = "res://bin/xeno_bridge.dll"
 windows.release.x86_64 = "res://bin/xeno_bridge.dll"
+linux.debug.x86_64 = "res://bin/libxeno_bridge.so"
+linux.release.x86_64 = "res://bin/libxeno_bridge.so"
