@@ -1,5 +1,7 @@
 # Xenogears HD
 
+> **Note: this repository is a fork — a native Linux port.** Xenogears HD is [Vermili0n](https://github.com/Vermili0n)'s work and all credit for it is his; the project is built on [Weltall](https://github.com/Roman215/Weltall), the open game core by [Roman215](https://github.com/Roman215). This fork's own contribution is the native Linux build only (no Proton needed); see `docs/BUILD.md`.
+
 A fan mod: Xenogears (PlayStation, 1998) in high resolution, with redrawn characters.
 
 There are no game images here and there never will be — you need an image of your own disc. Xenogears belongs to Square Enix. This is a free fan work with no connection to the rights holder.
