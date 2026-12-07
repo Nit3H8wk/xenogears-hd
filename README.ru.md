@@ -54,6 +54,12 @@ SHA-256 архива: `e488c54e3f712569989524a5b068532ff2952fe4e61e1bb0710fb30dd
 
 Нужны Windows 10 или 11 и видеокарта с Vulkan или DirectX 12. Устанавливать ничего не надо. Клавиши — ниже; остальные подробности — в `ПРОЧТИ.txt` внутри сборки (по-английски — `README.txt`). Как собрать из исходников — в [docs/BUILD.md](docs/BUILD.md).
 
+## Android
+
+Есть родной порт на Android, его сделал и ведёт [thousandwheels-coder](https://github.com/thousandwheels-coder): [xenogears-hd-android](https://github.com/thousandwheels-coder/xenogears-hd-android). Это APK для arm64 с сенсорным управлением на экране; HD-пак он читает прямо из zip, а для сверхшироких экранов есть компас. Нужен телефон на arm64 с 8 ГБ памяти или больше. Как и здесь, файлов игры внутри нет: образ диска — ваш собственный.
+
+Скачать можно на странице [Releases того репозитория](https://github.com/thousandwheels-coder/xenogears-hd-android/releases); порядок установки описан там же, в `android/README_ANDROID.md`. Сам я версию для Android не собираю и не проверяю, поэтому вопросы по ней лучше задавать там.
+
 ## Управление
 
 | Клавиша | Что делает |
@@ -91,7 +97,7 @@ SHA-256 архива: `e488c54e3f712569989524a5b068532ff2952fe4e61e1bb0710fb30dd
 
 Спасибо и команде Godot: на нём сделана оболочка.
 
-Спасибо [thousandwheels-coder](https://github.com/thousandwheels-coder) за правки солнечных теней (тени персонажей начинаются от ног, стены и крыши не теряют тень при повороте камеры) и за чтение HD-пака прямо из zip, присланные в [issue #6](https://github.com/Vermili0n/xenogears-hd/issues/6).
+Спасибо [thousandwheels-coder](https://github.com/thousandwheels-coder) за правки солнечных теней (тени персонажей начинаются от ног, стены и крыши не теряют тень при повороте камеры) и за чтение HD-пака прямо из zip, присланные в [issue #6](https://github.com/Vermili0n/xenogears-hd/issues/6), и за [порт на Android](https://github.com/thousandwheels-coder/xenogears-hd-android).
 
 ## Что здесь есть
 

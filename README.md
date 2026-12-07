@@ -54,6 +54,12 @@ Put an image of your own disc 1 into the `Games` folder (BIN + CUE or CHD). Disc
 
 You need Windows 10 or 11 and a video card with Vulkan or DirectX 12. Nothing has to be installed. The keys are below; the rest is in `README.txt` inside the build. Building from source: [docs/BUILD.md](docs/BUILD.md).
 
+## Android
+
+There is a native Android port, made and maintained by [thousandwheels-coder](https://github.com/thousandwheels-coder): [xenogears-hd-android](https://github.com/thousandwheels-coder/xenogears-hd-android). It is an arm64 APK with on-screen touch controls, it reads the HD pack straight from its zip and has a compass for ultra-wide screens. You need an arm64 phone with 8 GB of RAM or more. As here, no game files are included: you bring your own disc image.
+
+Download it from [that repository's Releases](https://github.com/thousandwheels-coder/xenogears-hd-android/releases); the setup steps are in its `android/README_ANDROID.md`. I do not build or test the Android version myself, so questions about it are best asked there.
+
 ## Controls
 
 | Key | What it does |
@@ -91,7 +97,7 @@ This mod is not an emulator. The game runs on top of the open-source core [Welta
 
 Thanks to the Godot team as well: the shell is built on it.
 
-Thanks to [thousandwheels-coder](https://github.com/thousandwheels-coder) for the sun shadow fixes (characters' shadows start at their feet, walls and roofs keep their shadows as the camera turns) and for the reader that plays the HD pack straight from its zip, both sent in [issue #6](https://github.com/Vermili0n/xenogears-hd/issues/6).
+Thanks to [thousandwheels-coder](https://github.com/thousandwheels-coder) for the sun shadow fixes (characters' shadows start at their feet, walls and roofs keep their shadows as the camera turns) and for the reader that plays the HD pack straight from its zip, both sent in [issue #6](https://github.com/Vermili0n/xenogears-hd/issues/6), and for the [Android port](https://github.com/thousandwheels-coder/xenogears-hd-android).
 
 ## What is here
 
